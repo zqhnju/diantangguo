@@ -434,6 +434,7 @@ button:focus-visible, select:focus-visible, .tile:focus-visible {
   min-height: 40px;
 }
 .log-list:empty::after { content: "尚无记录，出一招试试。"; color: var(--site-muted); opacity: 0.7; font-size: 12px; }
+.build-note { margin: 0; padding-top: 6px; border-top: 1px dashed var(--site-border); color: var(--site-muted); font-size: calc(11px * var(--site-type)); opacity: 0.85; }
 .log-item { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 8px; font-size: calc(12px * var(--site-type)); }
 .log-item.final { background: rgba(255, 180, 84, 0.08); }
 .li-round { color: var(--site-muted); font-variant-numeric: tabular-nums; min-width: 26px; }

@@ -28,19 +28,27 @@
   const AI_SHORT = { nn: '神经网络', balanced: '均衡', rush: '贪攻', myopic: '短视最优', charge: '蓄点党', knife: '刀哥', turtle: '盾苟', random: '随机乱打' };
 
   // ---------- 模型加载 ----------
+  // 资源版本号（与 index.html 的 ?v= 同步）：模型/脚本更新后递增，避免浏览器沿用旧缓存。
+  const ASSET_V = '20261231b';
   let net = null;
+  function setBuildNote() {
+    const el = $('buildNote');
+    if (!el) return;
+    if (!net) { el.textContent = '模型未加载'; return; }
+    el.textContent = `模型 ${net.dims.join('×')} · ${net.nParams().toLocaleString('en-US')} 参数 · 混合采样 T=${NN_T}`;
+  }
   function tryLoadModel() {
     const obj = window.SFNN;
     if (obj && obj.dims) {
-      try { net = AI.Net.fromJSON(obj); } catch (e) { console.warn('nn.js 加载失败', e); }
+      try { net = AI.Net.fromJSON(obj); setBuildNote(); } catch (e) { console.warn('nn.js 加载失败', e); }
     }
   }
   function fetchModel() {
     if (net || fetchTried || !window.fetch || location.protocol === 'file:') return;
     fetchTried = true;
-    fetch('models/nn.json').then(r => (r.ok ? r.json() : null)).then((obj) => {
+    fetch('models/nn.json?v=' + ASSET_V).then(r => (r.ok ? r.json() : null)).then((obj) => {
       if (!obj || !obj.dims) return;
-      try { net = AI.Net.fromJSON(obj); refreshSelects(); renderAll(); } catch (e) { console.warn(e); }
+      try { net = AI.Net.fromJSON(obj); setBuildNote(); refreshSelects(); renderAll(); } catch (e) { console.warn(e); }
     }).catch(() => {});
   }
 
@@ -115,7 +123,8 @@
   // 按温度 NN_T 从合法动作的 softmax 分布中采样。
   // 不能用 argmax：本游戏同能量局面的均衡是「防 / 蓄 / 点」等招式的混合，
   // 取最大概率会退化成永远出「防」（防×防死循环），也容易被固定套路击破。
-  const NN_T = 0.5;
+  // T=0.2 由解码扫描选定：在近等值招之间保留混合随机性，明显占优时果断出手。
+  const NN_T = 0.2;
   function nnHist(p) { return E.histOf(G.history, p); }
   function aiAct(id, s, p, rnd) {
     if (id === 'nn') {
@@ -450,6 +459,7 @@
     if (!E || !AI || !B) return;
     tryLoadModel();
     fetchModel();
+    setBuildNote();
     buildGrid();
     fillRulesMoves();
     initSelects();
