@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>点膛锅 · 20 式同时出招策略博弈</title>
+  <meta name="description" content="点膛锅（20 式经典招式）2 人同时出招策略博弈：人机对战、双人同机、AI 观战。内置专家迭代自对弈神经网络与多种启发式机器人。">
+  <meta name="theme-color" content="#0a1120">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23ffb454'/%3E%3Ctext x='32' y='45' font-size='36' text-anchor='middle' fill='%23231703' font-family='sans-serif' font-weight='700'%3E%E9%94%85%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo" aria-hidden="true">锅</div>
+    <div class="brand-text">
+      <h1>点膛锅</h1>
+      <p>20 式 · 同时出招策略博弈</p>
+    </div>
+  </div>
+  <nav class="modes" aria-label="对局模式">
+    <button class="mode-btn active" data-mode="pve" type="button">人机对战</button>
+    <button class="mode-btn" data-mode="pvp" type="button">双人同机</button>
+    <button class="mode-btn" data-mode="watch" type="button">AI 观战</button>
+  </nav>
+  <div class="top-actions">
+    <button class="ghost-btn" id="btnRules" type="button">规则</button>
+    <button class="accent-btn" id="btnNew" type="button">新局</button>
+  </div>
+</header>
+
+<div class="setup" id="setup">
+  <div class="setup-row" id="setupPve">
+    <label for="selOpp">对手</label>
+    <select id="selOpp" aria-label="选择对手"></select>
+    <span class="hint" id="oppHint">你执甲（先手结算位）</span>
+  </div>
+  <div class="setup-row" id="setupPvp" hidden>
+    <span class="hint">同一台设备轮流出招：甲先秘密选招，交设备给乙，乙选招后同时亮招。</span>
+  </div>
+  <div class="setup-row" id="setupWatch" hidden>
+    <label for="selWatchA">甲</label>
+    <select id="selWatchA" aria-label="甲 AI"></select>
+    <span class="vs">VS</span>
+    <label for="selWatchB">乙</label>
+    <select id="selWatchB" aria-label="乙 AI"></select>
+    <label for="selSpeed" class="speed-label">节奏</label>
+    <select id="selSpeed" aria-label="观战节奏">
+      <option value="1400">慢</option>
+      <option value="950" selected>中</option>
+      <option value="450">快</option>
+    </select>
+    <button class="ghost-btn small" id="btnPause" type="button">暂停</button>
+  </div>
+</div>
+
+<main class="layout">
+  <section class="stage" aria-label="对局区">
+    <div class="panel" id="panel1" aria-live="off"></div>
+
+    <div class="reveal" id="reveal">
+      <div class="reveal-head">
+        <span class="round-chip" id="roundChip">第 1 回合</span>
+        <span class="reveal-round" id="revealRound">双方出招后在此亮招</span>
+      </div>
+      <div class="reveal-moves" id="revealMoves"></div>
+      <ul class="reveal-texts" id="revealTexts"></ul>
+    </div>
+
+    <div class="panel" id="panel0" aria-live="off"></div>
+
+    <div class="controls" id="controls">
+      <div class="controls-head">
+        <span id="turnLabel">请出招</span>
+        <span class="turn-sub" id="turnSub"></span>
+      </div>
+      <div class="move-grid" id="moveGrid" role="group" aria-label="20 式招式盘（5×4）"></div>
+      <div class="target-picker" id="targetPicker" hidden>
+        <span class="tp-title">「吸」选择目标：</span>
+        <button class="tp-btn" id="tpClaim" type="button">夺 · 对方<small>收走对方招式，失效入仓</small></button>
+        <button class="tp-btn" id="tpGuard" type="button">守 · 自己<small>不夺招，被动吸收来袭单体</small></button>
+        <button class="ghost-btn small" id="tpCancel" type="button">取消</button>
+        <p class="tp-note" id="tpNote" hidden></p>
+      </div>
+      <div class="info-strip" id="infoStrip">把鼠标移到招式上查看说明；「吸」需要选择目标（夺 · 对方 / 守 · 自己）。</div>
+    </div>
+  </section>
+
+  <aside class="log-pane" aria-label="对局记录">
+    <h2>对局记录</h2>
+    <ol id="logList" class="log-list"></ol>
+  </aside>
+</main>
+
+<!-- 交机遮罩（双人同机） -->
+<div class="modal" id="gateModal" hidden>
+  <div class="modal-card gate-card" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
+    <div class="gate-icon" aria-hidden="true">🙈</div>
+    <h2 id="gateTitle">请把设备交给乙（后手）</h2>
+    <p>甲已锁定本回合出招，点击下方按钮后由乙出招；期间不会显示甲的选择。</p>
+    <div class="modal-actions">
+      <button class="accent-btn" id="btnGateGo" type="button">乙 · 开始出招</button>
+    </div>
+  </div>
+</div>
+
+<!-- 结果弹窗 -->
+<div class="modal" id="resultModal" hidden>
+  <div class="modal-card result-card" role="dialog" aria-modal="true" aria-labelledby="resultTitle">
+    <div class="result-icon" id="resultIcon" aria-hidden="true">🏆</div>
+    <h2 id="resultTitle">胜负已分</h2>
+    <p id="resultSub"></p>
+    <div class="modal-actions">
+      <button class="accent-btn" id="btnAgain" type="button">再来一局</button>
+      <button class="ghost-btn" id="btnCloseResult" type="button">查看棋盘</button>
+    </div>
+  </div>
+</div>
+
+<!-- 规则弹窗 -->
+<div class="modal" id="rulesModal" hidden>
+  <div class="modal-card rules-card" role="dialog" aria-modal="true" aria-labelledby="rulesTitle">
+    <div class="rules-head">
+      <h2 id="rulesTitle">点膛锅 · 规则（2 人对战）</h2>
+      <button class="ghost-btn small" id="btnRulesClose" type="button">关闭</button>
+    </div>
+    <div class="rules-body">
+      <section>
+        <h3>一、概述与胜负</h3>
+        <p>双方每回合<b>同时秘密出招、同时亮招、同时结算</b>。被淘汰的一方落败；若双方在同一回合全部出局（同归于尽），则为平局。</p>
+        <p>开局状态：能量 0、护盾 0 面、「拉回」库存 0 张、仓库容量 3 格（空）、无「加倍」状态、无誓约。回合结束后除已消耗部分，能量、护盾、拉回库存、仓库与容量、誓约、加倍状态全部保留。</p>
+        <p>出招条件：能量足够支付费用；「拉回」还需至少 1 张库存（不耗能量）。<b>被淘汰者本回合已选出的招式仍然生效</b>。</p>
+      </section>
+      <section>
+        <h3>二、基础资源与状态</h3>
+        <ul>
+          <li><b>能量</b>：初始 0，无上限；只有「蓄」增加能量（+1；加倍 +2；四倍 +4）。</li>
+          <li><b>仓库</b>：初始容量 3 格，先进先出（「放」永远释放最早吸入的卡）。只能通过「吸」获得卡片。占格 = 费用，例外：「放」占 1 格、「拉回」占 2 格；「蓄」「防」「织」「吸」不可被吸。每次吸入后若<b>总占格 &gt; 容量立即爆仓淘汰</b>（护盾等都无法阻止）。处于加倍/四倍状态时出「吸」：容量<b>永久 ×2 / ×4</b>（上限 96 格）。</li>
+          <li><b>护盾</b>：出「盾」立即 +1 面（加倍 +2、四倍 +4），本回合即可使用，跨回合永久累积。每命中 1 次消耗 1 面：单体攻击命中、被反弹回的「点」、「锅」横扫、「鲤鱼」击破。<b>不能挡</b>：抓取、火山、斩的斩落、誓约索命、爆仓。</li>
+          <li><b>「拉回」库存</b>：仅由「飞刀」「高级」有效使用时赠送（+1；加倍 +2；四倍 +4；被挡/平手也送，被吸走不送）。「拉回」出招消耗 1 张库存、0 能量，判定与飞刀完全相同，但不赠送。</li>
+          <li><b>加倍状态</b>：出「加倍」的当回合按兵不动（无防御、可被吸走）；下回合进入加倍（×2）。若出招时已处于加倍/四倍，则下回合变为四倍（×4，封顶）。未再出「加倍」则回合结束后清零。<br>
+          加倍效果：蓄 +2/+4；防升级为超防；盾 +2/+4 面；单体攻击命中 2/4 次（可同目标）；飞刀/高级赠 2/4 张拉回；「放」出的招式同样享受；织/钞誓约需求 2/4 次。「锅」「反」「磋」「斩」「抓取」「火山」没有加倍效果。</li>
+        </ul>
+      </section>
+      <section>
+        <h3>三、誓约（织网 / 钞）</h3>
+        <ul>
+          <li>每人最多同时带 1 个誓约；已带誓约者不会再被登记新誓约（不叠加、不刷新）。</li>
+          <li><b>织网誓约</b>：出「织」且未被吸走 → 对方须在接下来 <b>6 回合</b>内有效出「斩」1 次（出织者处于加倍时 2 次、四倍时 4 次）。</li>
+          <li><b>钞誓约</b>：出「钞」且未被吸走 → 对方须在接下来 <b>4 回合</b>内有效出「鲤鱼」1 次（需求 1 / 2 / 4 次同上）。</li>
+          <li>每回合末：有效出对应招式需求 −1、倒计时 −1；需求归零 → 完成解除（同回合到期也先判完成，能活下来）；否则倒计时归零 → <b>索命淘汰</b>（无视护盾与免疫）。</li>
+          <li>豁免：本回合有效出「斩」或「织」者不被登记织网誓约；有效出「钞」或「鲤鱼」者不被登记钞誓约。出「织/钞」者即便本回合被淘汰，只要未被吸走，誓约仍登记。</li>
+        </ul>
+      </section>
+      <section>
+        <h3>四、回合结算顺序</h3>
+        <ol class="steps">
+          <li><b>0 预扣</b>：按费用扣能量；「拉回」扣 1 张库存；出「放」取出仓库首卡（仓库为空 = 空放 = 没有招式）；记录本回合开始时的加倍层数（防 + 加倍 记为超防）。</li>
+          <li><b>1 吸收</b>：1a 主动夺卡（吸 · 夺；「吸 · 守」不夺；对 蓄/防/织/吸/空放 无效）；1b 被动吸收（所有打向「吸」使用者的单体攻击被收进其仓库，夺招与守招都生效）；1c 被吸的招式本回合失效；1d 入仓并判定爆仓（加倍吸的容量放大先生效）；1e 「盾」加护盾。</li>
+          <li><b>2 单体攻击</b>：点 / 膛 / 飞刀 / 拉回 / 高级（含「放」出的），按甲→乙顺序逐击结算；命中则目标消耗 1 面护盾或出局；「点」遇到「反」被弹回，出「点」者受击（可被护盾挡下）。</li>
+          <li><b>3 全场招式</b>：固定顺序 锅 → 鲤鱼 → 斩 → 抓取 → 火山（含「放」出的）。</li>
+          <li><b>4 能量收益</b>：「蓄」+1/2/4。</li>
+          <li><b>5 赠送拉回</b>：飞刀 / 高级 +1/2/4 张。</li>
+          <li><b>6 写回</b>：仓库容量放大、下回合加倍状态。</li>
+          <li><b>7 誓约</b>：先结算已有誓约（完成/到期），再登记新誓约。</li>
+          <li><b>8 淘汰与胜负</b>：同时出局者判定；双方皆出局为平局。</li>
+        </ol>
+      </section>
+      <section>
+        <h3>五、克制速查</h3>
+        <div class="table-wrap">
+          <table class="clash">
+            <thead><tr><th>单体攻击</th><th>击破</th><th>被挡下</th><th>平手</th><th>其他</th></tr></thead>
+            <tbody>
+              <tr><td><b>点</b></td><td>蓄 织 斩 加倍 钞 抓取 火山 空放 盾(先耗1盾)</td><td>防 超防 鲤</td><td>点 膛 飞刀 拉回</td><td>对锅/高级无效；遇反被弹回；打向吸被收走</td></tr>
+              <tr><td><b>膛</b></td><td>蓄 防 反 斩 加倍 钞 抓取 火山 空放 盾(先耗1盾)</td><td>织 钞 超防 鲤</td><td>点 膛 飞刀 拉回</td><td>对锅/高级无效；打向吸被收走</td></tr>
+              <tr><td><b>飞刀</b> / <b>拉回</b></td><td>蓄 织 钞 斩 加倍 鲤 抓取 火山 空放 盾(先耗1盾)</td><td>防 超防</td><td>点 膛 锅 反 飞刀 拉回 高级</td><td>打向吸被收走；飞刀赠 1 拉回</td></tr>
+              <tr><td><b>高级</b></td><td>蓄 防 点 膛 锅 反 织 斩 加倍 钞 鲤 抓取 火山 空放 盾(先耗1盾)</td><td>超防（磋、加倍防）</td><td>飞刀 拉回 高级</td><td>打向吸被收走；赠 1 拉回</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <ul>
+          <li><b>锅</b>：横扫敌方的 点 / 膛 / 普通防 / 鲤（可被护盾挡）；与飞刀、拉回平手；被高级击破、被抓取/火山淘汰。</li>
+          <li><b>鲤鱼</b>：击破敌方的 普通防 / 超防 / 织（可被护盾挡）；挡下点、膛；免疫火山；被锅、飞刀/拉回/高级击破、被抓取淘汰。</li>
+          <li><b>斩</b>：斩落敌方的 吸 / 反（无视护盾）；免疫火山；被点/膛/飞刀/拉回/高级击破、被抓取淘汰、可被吸夺走。</li>
+          <li><b>抓取</b>：淘汰敌方全场（无视护盾）；幸免：抓取、超防（磋 / 加倍防）、火山、加倍/四倍状态下的吸；可被吸主动夺走化解；使用者无防御。</li>
+          <li><b>火山</b>：淘汰敌方全场（无视护盾）；幸免：火山、鲤鱼、斩；可被吸主动夺走化解；使用者无防御、免疫抓取。</li>
+          <li><b>空放</b>（仓库为空出「放」）：视为没有招式——被任何单体攻击击破（可被护盾挡）、被抓取/火山淘汰；锅/鲤/斩对其无效果；吸对其无效。</li>
+          <li><b>反</b>：反弹一切打向自己的「点」（每击各弹一次，可被护盾挡）；与飞刀/拉回/锅平手；被膛、高级击破；被斩斩落、被抓取/火山淘汰；被吸走则失效。</li>
+          <li><b>盾</b>带来的护盾：可挡 单体命中 / 反弹回的点 / 锅横扫 / 鲤击破；不可挡 抓取、火山、斩的斩落、誓约索命、爆仓。被盾救下的「蓄」仍得能量、被救下的「织/钞」仍登记誓约。</li>
+        </ul>
+      </section>
+      <section>
+        <h3>六、二十式详解</h3>
+        <div class="table-wrap">
+          <table class="moves-table" id="rulesMoves">
+            <thead><tr><th>口诀位</th><th>招式</th><th>类别</th><th>费用</th><th>占格</th><th>说明</th></tr></thead>
+            <tbody id="rulesMovesBody"></tbody>
+          </table>
+        </div>
+        <p class="rules-foot">规则依据：《点膛锅》官方网页规则（20 式基础招式，2 人同时出招）。名称沿用网页版：膛（原书「唐」）、锅（原书「郭」）、织（原书「蜘」）、磋（原书「搓 / 超级防」）、钞（原书「超 / 超级海蜘蛛」）。</p>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script src="js/engine.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/bots.js"></script>
+<script src="models/nn.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
