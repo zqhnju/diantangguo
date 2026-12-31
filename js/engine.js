@@ -485,8 +485,9 @@
   // 在 263 维历史特征之后再追加 22 维「对手长期出招习惯」：
   //   对手动作指数滑动频率 21 维 + 置信度 1 维。
   //   每见对手出一招：prof[a] = prof[a]*PROF_DECAY（其余同理），prof[act] += 1；
-  //   频率特征 = prof[a] * (1 - PROF_DECAY)（对手始终出同一招 → 该维 → 1，各维之和 ≤ 1），
-  //   置信度 = min(1, Σprof * (1 - PROF_DECAY))（= 1 - 0.92^n，未观察过对手则为 0）。
+  //   频率特征 = prof[a] / Σprof（归一化到和为 1，与观察次数无关：只打过一两回合也能看见
+  //   「偏蓄」「蓄反各半」的倾向；未观察过对手时全 0），
+  //   置信度 = min(1, Σprof * (1 - PROF_DECAY))（= 1 - 0.92^n，告诉网络该频率的可靠程度）。
   //   画像在连续对局间累积（hist.prof 由上层带入），对局内也随每回合更新。
   const PROF_DECAY = 0.92;
   const FEAT_DIM_P = FEAT_DIM_H + NA + 1; // 285
@@ -506,7 +507,8 @@
     if (pr) {
       const sc = 1 - PROF_DECAY;
       let mass = 0;
-      for (let a = 0; a < NA; a++) { const v = pr[a] || 0; mass += v; o[k + a] = v * sc; }
+      for (let a = 0; a < NA; a++) mass += pr[a] || 0;
+      if (mass > 0) { const inv = 1 / mass; for (let a = 0; a < NA; a++) o[k + a] = (pr[a] || 0) * inv; }
       k += NA;
       o[k++] = Math.min(1, mass * sc);
     } else k += NA + 1;
