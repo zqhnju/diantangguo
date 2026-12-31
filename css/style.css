@@ -155,6 +155,7 @@ button:focus-visible, select:focus-visible, .tile:focus-visible {
 }
 .setup-row select option { background: var(--site-surface); color: var(--site-fg); }
 .hint { color: var(--site-muted); font-size: calc(12px * var(--site-type)); }
+.habit { color: var(--site-accent); font-size: calc(12px * var(--site-type)); }
 .vs { color: var(--site-accent); font-weight: 800; }
 .speed-label { margin-left: 4px; }
 

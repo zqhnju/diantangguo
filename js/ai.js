@@ -1,6 +1,7 @@
 /* ============================================================
  * 点膛锅 · 策略网络运行时 (ai.js)
- * 纯 JavaScript 实现的小型 MLP：输入 175 维状态特征，输出 NA(=21) 个动作 logits + 1 个价值
+ * 纯 JavaScript 实现的小型 MLP：输入 175 维局面特征（带历史 263 维、带跨局画像 285 维），
+ * 输出 NA(=21) 个动作 logits + 1 个价值
  * 既可在浏览器中加载训练好的权重（window.SFAI），也可被 Node 训练脚本 require
  * ============================================================ */
 (function (root, factory) {
@@ -192,15 +193,27 @@
     for (let i = probs.length - 1; i >= 0; i--) if (probs[i] > 0) return i;
     return 0;
   }
+  // 进攻加权：把进攻招式（E.isAtk）的概率乘以 (1+η) 后重新归一化；η=0 原样返回
+  function atkTilt(probs, eta, out) {
+    if (!eta) return probs;
+    const o = out || new Float32Array(probs.length);
+    let Z = 0;
+    for (let i = 0; i < probs.length; i++) { const v = probs[i] * (i < E.NA && E.isAtk(i) ? 1 + eta : 1); o[i] = v; Z += v; }
+    if (Z > 0) for (let i = 0; i < o.length; i++) o[i] /= Z;
+    return o;
+  }
   function argmaxLegal(logits, mask) {
     const N = E.NA;
     let best = -1, bv = -Infinity;
     for (let i = 0; i < N; i++) if (mask[i] && logits[i] > bv) { bv = logits[i]; best = i; }
     return best < 0 ? 0 : best;
   }
-  // 状态 s 下行动方 p 的策略分布（带掩码）；hist 仅对 263 维历史模型生效
+  // 状态 s 下行动方 p 的策略分布（带掩码）；hist 对 263 维历史模型与 285 维画像模型生效
   function encodeAt(net, s, p, hist) {
-    return net.dims[0] === E.FEAT_DIM_H ? E.encodeH(s, p, hist) : E.encode(s, p);
+    const d0 = net.dims[0];
+    if (d0 === E.FEAT_DIM_P) return E.encodeHP(s, p, hist);
+    if (d0 === E.FEAT_DIM_H) return E.encodeH(s, p, hist);
+    return E.encode(s, p);
   }
   function probsAt(net, s, p, temperature, out, hist) {
     const N = E.NA;
@@ -216,5 +229,5 @@
     return net.forward(x)[E.NA];
   }
 
-  return { Net, mulberry32, randn, maskedProbs, sampleFrom, argmaxLegal, probsAt, valueAt, encodeAt };
+  return { Net, mulberry32, randn, maskedProbs, sampleFrom, argmaxLegal, probsAt, valueAt, encodeAt, atkTilt };
 });

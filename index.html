@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>点膛锅 · 20 式同时出招策略博弈</title>
-  <meta name="description" content="点膛锅（20 式经典招式）2 人同时出招策略博弈：人机对战、双人同机、AI 观战。内置专家迭代自对弈神经网络与多种启发式机器人。">
+  <meta name="description" content="点膛锅（20 式经典招式）2 人同时出招策略博弈：人机对战、双人同机、AI 观战。内置跨局学习对手习惯的专家迭代自对弈神经网络与多种启发式机器人。">
   <meta name="theme-color" content="#0a1120">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23ffb454'/%3E%3Ctext x='32' y='45' font-size='36' text-anchor='middle' fill='%23231703' font-family='sans-serif' font-weight='700'%3E%E9%94%85%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=20261231b">
+  <link rel="stylesheet" href="css/style.css?v=20261231d">
 </head>
 <body>
 <header class="topbar">
@@ -34,6 +34,8 @@
     <label for="selOpp">对手</label>
     <select id="selOpp" aria-label="选择对手"></select>
     <span class="hint" id="oppHint">你执甲（先手结算位）</span>
+    <span class="habit" id="habitNote" hidden></span>
+    <button class="ghost-btn small" id="btnHabitReset" type="button" hidden>重置习惯</button>
   </div>
   <div class="setup-row" id="setupPvp" hidden>
     <span class="hint">同一台设备轮流出招：甲先秘密选招，交设备给乙，乙选招后同时亮招。</span>
@@ -205,10 +207,10 @@
   </div>
 </div>
 
-<script src="js/engine.js?v=20261231b"></script>
-<script src="js/ai.js?v=20261231b"></script>
-<script src="js/bots.js?v=20261231b"></script>
-<script src="models/nn.js?v=20261231b"></script>
-<script src="js/app.js?v=20261231b"></script>
+<script src="js/engine.js?v=20261231d"></script>
+<script src="js/ai.js?v=20261231d"></script>
+<script src="js/bots.js?v=20261231d"></script>
+<script src="models/nn.js?v=20261231d"></script>
+<script src="js/app.js?v=20261231d"></script>
 </body>
 </html>

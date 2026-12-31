@@ -16,7 +16,7 @@
 
   // ---------- AI 名单 ----------
   const AI_DEFS = [
-    { id: 'nn', name: '神经网络 · 专家迭代自对弈（混合策略）', needNet: true },
+    { id: 'nn', name: '神经网络 · 专家迭代（跨局画像）', needNet: true },
     { id: 'balanced', name: '机器人 · 均衡' },
     { id: 'rush', name: '机器人 · 贪攻' },
     { id: 'myopic', name: '机器人 · 短视最优' },
@@ -29,13 +29,14 @@
 
   // ---------- 模型加载 ----------
   // 资源版本号（与 index.html 的 ?v= 同步）：模型/脚本更新后递增，避免浏览器沿用旧缓存。
-  const ASSET_V = '20261231b';
+  const ASSET_V = '20261231d';
   let net = null;
+  function hasProf() { return !!(net && net.dims[0] === E.FEAT_DIM_P); }
   function setBuildNote() {
     const el = $('buildNote');
     if (!el) return;
     if (!net) { el.textContent = '模型未加载'; return; }
-    el.textContent = `模型 ${net.dims.join('×')} · ${net.nParams().toLocaleString('en-US')} 参数 · 混合采样 T=${NN_T}`;
+    el.textContent = `模型 ${net.dims.join('×')} · ${net.nParams().toLocaleString('en-US')} 参数 · 贪心解码` + (hasProf() ? ' · 跨局对手画像' : '');
   }
   function tryLoadModel() {
     const obj = window.SFNN;
@@ -93,8 +94,29 @@
     timer: null,
     last: null,
     history: [],
-    targetOpen: false
+    targetOpen: false,
+    oppProf: E.emptyProf(),   // 人机对战：你的跨局出招习惯画像（EMA 频率，跨局保留并写入 localStorage）
+    hprofN: 0,                // 已计入画像的你的出招次数（仅用于界面展示）
+    wProf: [E.emptyProf(), E.emptyProf()] // AI 观战：甲 / 乙各自的跨局习惯画像（本次会话内保留）
   };
+
+  // ---------- 跨局对手画像（localStorage 持久化） ----------
+  const HP_KEY = 'sf_hprof_v1';
+  function loadHProf() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(HP_KEY) || 'null');
+      if (raw && raw.p && raw.p.length === E.NA) {
+        for (let i = 0; i < E.NA; i++) G.oppProf[i] = +raw.p[i] || 0;
+        G.hprofN = raw.n | 0;
+      }
+    } catch (e) { /* 隐私模式等场景下不可用则仅内存保留 */ }
+  }
+  function saveHProf() {
+    try { localStorage.setItem(HP_KEY, JSON.stringify({ p: Array.from(G.oppProf, v => +v.toFixed(4)), n: G.hprofN })); } catch (e) { /* ignore */ }
+  }
+  function resetHProf() {
+    G.oppProf = E.emptyProf(); G.hprofN = 0; saveHProf(); renderHabit();
+  }
 
   function short(id) { return AI_SHORT[id] || id; }
   function logNames() { return G.mode === 'pve' ? ['你', '对手'] : ['甲', '乙']; }
@@ -119,18 +141,22 @@
   }
 
   // ---------- AI 决策 ----------
-  // 神经网络按「混合策略」解码：输入携带最近 6 回合的双方出招历史，
-  // 按温度 NN_T 从合法动作的 softmax 分布中采样。
-  // 不能用 argmax：本游戏同能量局面的均衡是「防 / 蓄 / 点」等招式的混合，
-  // 取最大概率会退化成永远出「防」（防×防死循环），也容易被固定套路击破。
-  // T=0.2 由解码扫描选定：在近等值招之间保留混合随机性，明显占优时果断出手。
-  const NN_T = 0.2;
-  function nnHist(p) { return E.histOf(G.history, p); }
+  // 神经网络按「贪心」解码：输入携带最近 6 回合的双方出招历史与对手习惯画像
+  //（285 维画像模型在人机对战读你的跨局画像 G.oppProf，AI 观战读对方座位的 G.wProf），
+  // 取合法动作中概率最大者。画像使同一局面下的出招随对手长期习惯而变，贪心策略
+  // 不再是固定纯策略；解码温度扫描显示对画像模型贪心明显强于任何低温采样。
+  function nnHist(p) {
+    const h = E.histOf(G.history, p);
+    h.prof = G.mode === 'watch' ? G.wProf[1 - p] : G.oppProf;
+    return h;
+  }
   function aiAct(id, s, p, rnd) {
     if (id === 'nn') {
       if (!net) return B.BOTS.balanced.fn(s, p, rnd);
-      const probs = AI.probsAt(net, s, p, NN_T, null, nnHist(p));
-      return AI.sampleFrom(probs, rnd);
+      const probs = AI.probsAt(net, s, p, 1, null, nnHist(p));
+      let best = 0, bv = -1;
+      for (let i = 0; i < E.NA; i++) if (probs[i] > bv) { bv = probs[i]; best = i; }
+      return best;
     }
     const bot = B.BOTS[id] || B.BOTS.balanced;
     return bot.fn(s, p, rnd);
@@ -294,7 +320,21 @@
       </li>`;
     }).join('');
   }
-  function renderAll() { renderPanels(); renderReveal(); renderGrid(); renderControls(); renderLog(); }
+  // 人机对战设置行中的「对手习惯」提示（仅 285 维画像模型显示）
+  function renderHabit() {
+    const note = $('habitNote'), btn = $('btnHabitReset');
+    if (!note || !btn) return;
+    let mass = 0; for (let a = 0; a < E.NA; a++) mass += G.oppProf[a];
+    const show = hasProf() && mass > 0.01;
+    note.hidden = !show; btn.hidden = !show;
+    if (!show) { note.textContent = ''; note.title = ''; return; }
+    const freq = new Float64Array(20); // 「吸·守」并入「吸」展示
+    for (let a = 0; a < E.NA; a++) freq[a === E.XI_SELF ? E.XI : a] += G.oppProf[a];
+    const top = Array.from(freq.keys()).sort((x, y) => freq[y] - freq[x]).slice(0, 3);
+    note.textContent = '已记住你的习惯：' + top.map(i => `${E.MOVES[i].glyph} ${(freq[i] / mass * 100).toFixed(0)}%`).join(' · ') + `（共观察 ${G.hprofN} 招）`;
+    note.title = '神经网络跨局记住你常出的招式并调整针对策略（画像随每回合更新）；点「重置习惯」可清除。';
+  }
+  function renderAll() { renderPanels(); renderReveal(); renderGrid(); renderControls(); renderLog(); renderHabit(); }
 
   // ---------- 回合流程 ----------
   function stopWatch() { if (G.timer) { clearTimeout(G.timer); G.timer = null; } }
@@ -315,6 +355,9 @@
     const entry = { round: prev.round, a0, a1, res, texts: E.describe(prev, a0, a1, res, logNames()).split('；').filter(Boolean) };
     G.history.unshift(entry);
     if (G.history.length > 60) G.history.pop();
+    // 跨局对手画像：人机对战记你的出招（持久化）；AI 观战记双方出招（会话内跨局保留）
+    if (G.mode === 'pve') { E.profPush(G.oppProf, a0); G.hprofN++; saveHProf(); }
+    else if (G.mode === 'watch') { E.profPush(G.wProf[0], a0); E.profPush(G.wProf[1], a1); }
     G.last = entry;
     G.s = res.next;
     G.targetOpen = false;
@@ -441,8 +484,9 @@
     $('tpGuard').addEventListener('click', () => submitAction(E.XI_SELF));
     $('tpCancel').addEventListener('click', () => { G.targetOpen = false; renderGrid(); });
     $('selOpp').addEventListener('change', (ev) => { G.opp = ev.target.value; newGame(); });
-    $('selWatchA').addEventListener('change', (ev) => { G.wA = ev.target.value; newGame(); });
-    $('selWatchB').addEventListener('change', (ev) => { G.wB = ev.target.value; newGame(); });
+    $('btnHabitReset').addEventListener('click', resetHProf);
+    $('selWatchA').addEventListener('change', (ev) => { G.wA = ev.target.value; G.wProf = [E.emptyProf(), E.emptyProf()]; newGame(); });
+    $('selWatchB').addEventListener('change', (ev) => { G.wB = ev.target.value; G.wProf = [E.emptyProf(), E.emptyProf()]; newGame(); });
     $('selSpeed').addEventListener('change', (ev) => { G.speed = +ev.target.value || 950; renderControls(); });
     $('btnPause').addEventListener('click', togglePause);
     document.addEventListener('keydown', (ev) => {
@@ -459,6 +503,7 @@
     if (!E || !AI || !B) return;
     tryLoadModel();
     fetchModel();
+    loadHProf();
     setBuildNote();
     buildGrid();
     fillRulesMoves();

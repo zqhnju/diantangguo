@@ -437,18 +437,24 @@
   //   对方最近 6 回合动作频率 21、标量 4（对方连续防/连续蓄/己方连续防/对方连续同招，均 /8）
   const HIST_LEN = 6;
   const FEAT_DIM_H = FEAT_DIM + 21 * 3 + 21 + 4; // 263
-  function emptyHist() { return { me: [], opp: [] }; }
+  function emptyHist() { return { me: [], opp: [], prof: new Float32Array(NA) }; }
   function histPush(h, myAct, oppAct) {
     h.me.unshift(myAct); if (h.me.length > HIST_LEN) h.me.length = HIST_LEN;
     h.opp.unshift(oppAct); if (h.opp.length > HIST_LEN) h.opp.length = HIST_LEN;
+    if (h.prof) profPush(h.prof, oppAct);
   }
-  // 由对局历史（新→旧，元素含 a0/a1）构造某座位的视角
+  // 由对局历史（新→旧，元素含 a0/a1）构造某座位的视角；
+  // 画像 prof 从旧到新累积整段对局历史（不止最近 HIST_LEN 回合）
   function histOf(history, p, k) {
     const h = emptyHist(); const n = Math.min(history.length, k || HIST_LEN);
     for (let i = 0; i < n; i++) {
       const e = history[i];
       h.me.push(p === 0 ? e.a0 : e.a1);
       h.opp.push(p === 0 ? e.a1 : e.a0);
+    }
+    for (let i = history.length - 1; i >= 0; i--) {
+      const e = history[i];
+      profPush(h.prof, p === 0 ? e.a1 : e.a0);
     }
     return h;
   }
@@ -474,6 +480,44 @@
     if (k !== FEAT_DIM_H) throw new Error('FEAT_DIM_H mismatch: ' + k);
     return o;
   }
+
+  // ---- 跨局对手画像特征（v3，285 维） --------------------------------------
+  // 在 263 维历史特征之后再追加 22 维「对手长期出招习惯」：
+  //   对手动作指数滑动频率 21 维 + 置信度 1 维。
+  //   每见对手出一招：prof[a] = prof[a]*PROF_DECAY（其余同理），prof[act] += 1；
+  //   频率特征 = prof[a] * (1 - PROF_DECAY)（对手始终出同一招 → 该维 → 1，各维之和 ≤ 1），
+  //   置信度 = min(1, Σprof * (1 - PROF_DECAY))（= 1 - 0.92^n，未观察过对手则为 0）。
+  //   画像在连续对局间累积（hist.prof 由上层带入），对局内也随每回合更新。
+  const PROF_DECAY = 0.92;
+  const FEAT_DIM_P = FEAT_DIM_H + NA + 1; // 285
+  function emptyProf() { return new Float32Array(NA); }
+  function profPush(prof, act) {
+    for (let i = 0; i < NA; i++) prof[i] *= PROF_DECAY;
+    if (act >= 0 && act < NA) prof[act] += 1;
+    return prof;
+  }
+  function profNext(prof, act) { return profPush(prof ? prof.slice() : emptyProf(), act); }
+  function encodeHP(s, me, hist, out) {
+    const o = out || new Float32Array(FEAT_DIM_P);
+    if (out) o.fill(0);
+    encodeH(s, me, hist, o);
+    let k = FEAT_DIM_H;
+    const pr = hist && hist.prof;
+    if (pr) {
+      const sc = 1 - PROF_DECAY;
+      let mass = 0;
+      for (let a = 0; a < NA; a++) { const v = pr[a] || 0; mass += v; o[k + a] = v * sc; }
+      k += NA;
+      o[k++] = Math.min(1, mass * sc);
+    } else k += NA + 1;
+    if (k !== FEAT_DIM_P) throw new Error('FEAT_DIM_P mismatch: ' + k);
+    return o;
+  }
+
+  // 进攻招式集合（进攻积极性统计与激进倾斜共用）：造伤/破防的 9 式
+  const ATK_MOVES = [DIAN, TANG, GUO, LI, FEI, LA, GAO, ZHUA, HUO];
+  const ATK_SET = new Set(ATK_MOVES);
+  function isAtk(act) { return ATK_SET.has(act); }
 
   // ---- 中文叙述（供界面日志） ---------------------------------------------
   function describe(s, a0, a1, res, names) {
@@ -514,7 +558,8 @@
 
   return {
     NA, XI_SELF, MAX_ROUNDS, WAREHOUSE_CAP, MAX_CAP, FEAT_DIM,
-    HIST_LEN, FEAT_DIM_H, emptyHist, histPush, histOf, encodeH,
+    HIST_LEN, FEAT_DIM_H, FEAT_DIM_P, PROF_DECAY, emptyProf, profPush, profNext,
+    emptyHist, histPush, histOf, encodeH, encodeHP, ATK_MOVES, isAtk,
     OATH_WEAVE_ROUNDS, OATH_NOTE_ROUNDS,
     MOVES, COSTS, WEIGHT, IDX,
     XU, FANG, DIAN, TANG, GUO, XI, FANG2, FAN, ZHI, CUO,
